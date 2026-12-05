@@ -1,13 +1,16 @@
 import { Ionicons } from '@expo/vector-icons';
+import * as FileSystem from 'expo-file-system/legacy';
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
+import * as IntentLauncher from 'expo-intent-launcher';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   Image,
   Linking,
   Modal,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -18,7 +21,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { getFavorites, toggleFavorite } from '../src/lib/favorites';
+import { getFavorites, saveFavorites } from '../src/lib/favorites';
 import { getWallpaperImageUrl, isSupabaseConfigured, supabase, type Wallpaper } from '../src/lib/supabase';
 
 type Tab = 'explore' | 'categories' | 'favorites';
@@ -103,19 +106,72 @@ function EmptyState({ title, message, actionLabel, onAction }: { title: string; 
   );
 }
 
+type RatioOption = { key: string; label: string; ratio: number | null };
+
+const RATIO_OPTIONS: RatioOption[] = [
+  { key: 'original', label: 'Orijinal', ratio: null },
+  { key: 'phone', label: 'Telefon 9:16', ratio: 9 / 16 },
+  { key: 'square', label: 'Kare 1:1', ratio: 1 },
+  { key: 'wide', label: 'Geniş 16:9', ratio: 16 / 9 },
+];
+
+function getImageSize(uri: string): Promise<{ width: number; height: number }> {
+  return new Promise((resolve, reject) => {
+    Image.getSize(uri, (width, height) => resolve({ width, height }), reject);
+  });
+}
+
 function DetailModal({ wallpaper, favorite, onClose, onToggleFavorite, onRefresh }: { wallpaper: Wallpaper | null; favorite: boolean; onClose: () => void; onToggleFavorite: (id: string) => void; onRefresh: () => void }) {
   const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [wallpaper]);
+  const [ratioOpen, setRatioOpen] = useState(false);
+  const [applying, setApplying] = useState(false);
+  const [applyStatus, setApplyStatus] = useState<string | null>(null);
+  useEffect(() => {
+    setFailed(false);
+    setRatioOpen(false);
+    setApplying(false);
+    setApplyStatus(null);
+  }, [wallpaper]);
   if (!wallpaper) return null;
   const imageUrl = getWallpaperImageUrl(wallpaper.image_url);
 
-  const openImage = async () => {
+  const applyWallpaper = async (ratio: number | null) => {
+    if (!imageUrl || applying) return;
+    setApplying(true);
+    setApplyStatus(null);
     try {
       await supabase.from('wallpapers').update({ downloads: wallpaper.downloads + 1 }).eq('id', wallpaper.id);
-      await Linking.openURL(imageUrl);
+      if (Platform.OS === 'android') {
+        const downloaded = await FileSystem.downloadAsync(
+          imageUrl,
+          `${FileSystem.cacheDirectory}${wallpaper.id}-${Date.now()}.jpg`
+        );
+        let localUri = downloaded.uri;
+        if (ratio) {
+          const { width, height } = await getImageSize(localUri);
+          const imageRatio = width / height;
+          const crop = imageRatio > ratio
+            ? { originX: Math.round((width - height * ratio) / 2), originY: 0, width: Math.round(height * ratio), height }
+            : { originX: 0, originY: Math.round((height - width / ratio) / 2), width, height: Math.round(width / ratio) };
+          const rendered = await ImageManipulator.manipulate(localUri).crop(crop).renderAsync();
+          const saved = await rendered.saveAsync({ compress: 0.9, format: SaveFormat.JPEG });
+          localUri = saved.uri;
+        }
+        await IntentLauncher.startActivityAsync('android.intent.action.ATTACH_DATA', {
+          data: localUri,
+          type: 'image/*',
+          flags: 1,
+        });
+        setApplyStatus('Duvar kağıdı olarak onaylamak için açılan sistem penceresini kullanın.');
+      } else {
+        await Linking.openURL(imageUrl);
+        setApplyStatus('Bu platformda doğrudan duvar kağıdı ayarlama desteklenmiyor; görsel açıldı.');
+      }
       onRefresh();
     } catch {
-      Alert.alert('Görsel açılamadı', 'Bu görsel için geçerli bir adres bulunamadı.');
+      setApplyStatus('Duvar kağıdı ayarlanamadı. Lütfen tekrar deneyin.');
+    } finally {
+      setApplying(false);
     }
   };
 
@@ -129,7 +185,6 @@ function DetailModal({ wallpaper, favorite, onClose, onToggleFavorite, onRefresh
               <Pressable style={styles.iconButton} onPress={() => onToggleFavorite(wallpaper.id)}>
                 <Icon name={favorite ? 'heart' : 'heart-outline'} color={favorite ? '#fb7185' : COLORS.text} size={22} />
               </Pressable>
-              <Pressable style={styles.iconButton} onPress={openImage}><Icon name="share-outline" size={22} /></Pressable>
             </View>
           </View>
           <View style={styles.detailImageWrap}>
@@ -143,7 +198,33 @@ function DetailModal({ wallpaper, favorite, onClose, onToggleFavorite, onRefresh
             <View style={styles.detailPills}><Text style={styles.detailCity}><Icon name="location-outline" color={COLORS.brandLight} size={14} /> {wallpaper.city}</Text><Text style={styles.detailCategory}>{wallpaper.category}</Text></View>
             <Text style={styles.detailTitle}>{wallpaper.title}</Text>
             <Text style={styles.detailStats}><Icon name="heart-outline" color={COLORS.muted} size={15} /> {wallpaper.likes} beğeni  ·  <Icon name="download-outline" color={COLORS.muted} size={15} /> {wallpaper.downloads} indirme</Text>
-            <Pressable style={styles.primaryButton} onPress={openImage}><Icon name="download-outline" color={COLORS.background} size={20} /><Text style={styles.primaryButtonText}>Görseli Aç ve İndir</Text></Pressable>
+            <Pressable
+              style={[styles.primaryButton, applying && styles.primaryButtonDisabled]}
+              disabled={applying}
+              onPress={() => setRatioOpen((open) => !open)}
+            >
+              <Icon name="phone-portrait-outline" color={COLORS.background} size={20} />
+              <Text style={styles.primaryButtonText}>Duvar Kağıdı Olarak Ayarla</Text>
+            </Pressable>
+            {ratioOpen ? (
+              <View style={styles.ratioPanel}>
+                <Text style={styles.ratioPanelTitle}>Duvar kağıdı ölçüsü seçin</Text>
+                <View style={styles.ratioRow}>
+                  {RATIO_OPTIONS.map((option) => (
+                    <Pressable
+                      key={option.key}
+                      style={[styles.ratioPill, applying && styles.ratioPillDisabled]}
+                      disabled={applying}
+                      onPress={() => applyWallpaper(option.ratio)}
+                    >
+                      <Text style={styles.ratioText}>{option.label}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </View>
+            ) : null}
+            {applying ? <View style={styles.applyingRow}><ActivityIndicator size="small" color={COLORS.brand} /><Text style={styles.statusText}>Görsel hazırlanıyor...</Text></View> : null}
+            {!applying && applyStatus ? <Text style={styles.statusText}>{applyStatus}</Text> : null}
           </View>
         </View>
       </View>
@@ -190,7 +271,13 @@ export default function HomeScreen() {
   const favoriteWallpapers = useMemo(() => wallpapers.filter((wallpaper) => favorites.includes(wallpaper.id)), [favorites, wallpapers]);
 
   const changeFilter = (value: Filter) => { setFilter(value); setTab(value === 'favorites' ? 'favorites' : 'explore'); };
-  const handleFavorite = async (id: string) => setFavorites(await toggleFavorite(id));
+  const handleFavorite = (id: string) => {
+    setFavorites((current) => {
+      const next = current.includes(id) ? current.filter((favoriteId) => favoriteId !== id) : [...current, id];
+      void saveFavorites(next);
+      return next;
+    });
+  };
 
   const renderCard = ({ item }: { item: Wallpaper }) => <WallpaperCard wallpaper={item} isFavorite={favorites.includes(item.id)} onToggleFavorite={handleFavorite} onPress={setSelected} />;
   const displayItems = tab === 'favorites' ? favoriteWallpapers : filtered;
@@ -273,4 +360,13 @@ const styles = StyleSheet.create({
   detailCategory: { color: COLORS.muted, fontSize: 11, backgroundColor: COLORS.surface, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 8 },
   detailTitle: { color: COLORS.text, fontSize: 21, fontWeight: '800', marginBottom: 7 },
   detailStats: { color: COLORS.muted, fontSize: 12 },
+  primaryButtonDisabled: { opacity: 0.6 },
+  ratioPanel: { marginTop: 12 },
+  ratioPanelTitle: { color: COLORS.muted, fontSize: 12, fontWeight: '600', marginBottom: 8 },
+  ratioRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  ratioPill: { paddingHorizontal: 13, paddingVertical: 9, borderRadius: 12, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border },
+  ratioPillDisabled: { opacity: 0.5 },
+  ratioText: { color: COLORS.text, fontSize: 12, fontWeight: '700' },
+  applyingRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12 },
+  statusText: { color: COLORS.muted, fontSize: 12, marginTop: 12, lineHeight: 18 },
 });
