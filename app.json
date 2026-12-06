@@ -11,7 +11,8 @@
       "expo-font"
     ],
     "android": {
-      "package": "com.terraview.app"
+      "package": "com.terraview.app",
+      "permissions": ["android.permission.SET_WALLPAPER"]
     },
     "ios": {
       "bundleIdentifier": "com.terraview.app",

@@ -21,7 +21,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { getFavorites, saveFavorites } from '../src/lib/favorites';
+import { getFavorites, toggleFavorite } from '../src/lib/favorites';
 import { getWallpaperImageUrl, isSupabaseConfigured, supabase, type Wallpaper } from '../src/lib/supabase';
 
 type Tab = 'explore' | 'categories' | 'favorites';
@@ -157,12 +157,17 @@ function DetailModal({ wallpaper, favorite, onClose, onToggleFavorite, onRefresh
           const saved = await rendered.saveAsync({ compress: 0.9, format: SaveFormat.JPEG });
           localUri = saved.uri;
         }
-        await IntentLauncher.startActivityAsync('android.intent.action.ATTACH_DATA', {
-          data: localUri,
+        const contentUri = await FileSystem.getContentUriAsync(localUri);
+        const setResult = await IntentLauncher.startActivityAsync('android.intent.action.ATTACH_DATA', {
+          data: contentUri,
           type: 'image/*',
           flags: 1,
-        });
-        setApplyStatus('Duvar kağıdı olarak onaylamak için açılan sistem penceresini kullanın.');
+        }).catch(() => null);
+        if (setResult?.resultCode === IntentLauncher.ResultCode.Canceled) {
+          setApplyStatus('Duvar kağıdı seçimi iptal edildi.');
+        } else {
+          setApplyStatus('Duvar kağıdı olarak onaylamak için açılan sistem penceresini kullanın.');
+        }
       } else {
         await Linking.openURL(imageUrl);
         setApplyStatus('Bu platformda doğrudan duvar kağıdı ayarlama desteklenmiyor; görsel açıldı.');
@@ -261,6 +266,15 @@ export default function HomeScreen() {
 
   useEffect(() => { loadWallpapers(); getFavorites().then(setFavorites); }, [loadWallpapers]);
 
+  useEffect(() => {
+    if (!favorites.length) {
+      const timer = setTimeout(() => {
+        void getFavorites().then((persisted) => setFavorites(persisted));
+      }, 600);
+      return () => clearTimeout(timer);
+    }
+  }, [favorites]);
+
   const cities = useMemo(() => [...new Set(wallpapers.map((wallpaper) => wallpaper.city))].sort(), [wallpapers]);
   const filtered = useMemo(() => wallpapers.filter((wallpaper) => {
     const query = search.toLowerCase();
@@ -272,11 +286,7 @@ export default function HomeScreen() {
 
   const changeFilter = (value: Filter) => { setFilter(value); setTab(value === 'favorites' ? 'favorites' : 'explore'); };
   const handleFavorite = (id: string) => {
-    setFavorites((current) => {
-      const next = current.includes(id) ? current.filter((favoriteId) => favoriteId !== id) : [...current, id];
-      void saveFavorites(next);
-      return next;
-    });
+    void toggleFavorite(id).then((next) => setFavorites(next));
   };
 
   const renderCard = ({ item }: { item: Wallpaper }) => <WallpaperCard wallpaper={item} isFavorite={favorites.includes(item.id)} onToggleFavorite={handleFavorite} onPress={setSelected} />;

@@ -17,3 +17,12 @@ export async function getFavorites(): Promise<string[]> {
 export async function saveFavorites(ids: string[]): Promise<void> {
   await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(ids));
 }
+
+export async function toggleFavorite(id: string): Promise<string[]> {
+  const current = await getFavorites();
+  const updated = current.includes(id)
+    ? current.filter((favoriteId) => favoriteId !== id)
+    : [...current, id];
+  await saveFavorites(updated);
+  return updated;
+}
