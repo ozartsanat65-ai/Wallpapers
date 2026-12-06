@@ -123,17 +123,37 @@ function getImageSize(uri: string): Promise<{ width: number; height: number }> {
 
 function DetailModal({ wallpaper, favorite, onClose, onToggleFavorite, onRefresh }: { wallpaper: Wallpaper | null; favorite: boolean; onClose: () => void; onToggleFavorite: (id: string) => void; onRefresh: () => void }) {
   const [failed, setFailed] = useState(false);
-  const [ratioOpen, setRatioOpen] = useState(false);
+  const [previewRatio, setPreviewRatio] = useState<number | null | undefined>(undefined);
+  const [previewAspect, setPreviewAspect] = useState(9 / 16);
   const [applying, setApplying] = useState(false);
   const [applyStatus, setApplyStatus] = useState<string | null>(null);
   useEffect(() => {
     setFailed(false);
-    setRatioOpen(false);
+    setPreviewRatio(undefined);
     setApplying(false);
     setApplyStatus(null);
   }, [wallpaper]);
   if (!wallpaper) return null;
   const imageUrl = getWallpaperImageUrl(wallpaper.image_url);
+
+  const openPreview = async (ratio: number | null) => {
+    setPreviewRatio(ratio);
+    setApplyStatus(null);
+    if (ratio) {
+      setPreviewAspect(ratio);
+      return;
+    }
+    if (imageUrl && Platform.OS !== 'web') {
+      try {
+        const { width, height } = await getImageSize(imageUrl);
+        setPreviewAspect(width / height);
+        return;
+      } catch {
+        // keep default aspect
+      }
+    }
+    setPreviewAspect(9 / 16);
+  };
 
   const applyWallpaper = async (ratio: number | null) => {
     if (!imageUrl || applying) return;
@@ -206,28 +226,47 @@ function DetailModal({ wallpaper, favorite, onClose, onToggleFavorite, onRefresh
             <Pressable
               style={[styles.primaryButton, applying && styles.primaryButtonDisabled]}
               disabled={applying}
-              onPress={() => setRatioOpen((open) => !open)}
+              onPress={() => { setPreviewRatio(undefined); setApplyStatus(null); }}
             >
               <Icon name="phone-portrait-outline" color={COLORS.background} size={20} />
               <Text style={styles.primaryButtonText}>Duvar Kağıdı Olarak Ayarla</Text>
             </Pressable>
-            {ratioOpen ? (
+            {previewRatio === undefined ? (
               <View style={styles.ratioPanel}>
                 <Text style={styles.ratioPanelTitle}>Duvar kağıdı ölçüsü seçin</Text>
                 <View style={styles.ratioRow}>
                   {RATIO_OPTIONS.map((option) => (
                     <Pressable
                       key={option.key}
-                      style={[styles.ratioPill, applying && styles.ratioPillDisabled]}
-                      disabled={applying}
-                      onPress={() => applyWallpaper(option.ratio)}
+                      style={styles.ratioPill}
+                      onPress={() => openPreview(option.ratio)}
                     >
                       <Text style={styles.ratioText}>{option.label}</Text>
                     </Pressable>
                   ))}
                 </View>
               </View>
-            ) : null}
+            ) : (
+              <View style={styles.ratioPanel}>
+                <Text style={styles.ratioPanelTitle}>Önizleme</Text>
+                <View style={[styles.previewFrame, { aspectRatio: previewAspect }]}>
+                  {imageUrl ? (
+                    <Image source={{ uri: imageUrl }} style={styles.previewImage} resizeMode="cover" />
+                  ) : null}
+                </View>
+                <Text style={styles.previewHint}>
+                  {RATIO_OPTIONS.find((option) => option.ratio === previewRatio)?.label ?? 'Orijinal'} ölçüsünde kırpılmış hali.
+                </Text>
+                <View style={styles.previewActions}>
+                  <Pressable style={[styles.secondaryButton, applying && styles.ratioPillDisabled]} disabled={applying} onPress={() => { setPreviewRatio(undefined); setApplyStatus(null); }}>
+                    <Text style={styles.secondaryButtonText}>Vazgeç</Text>
+                  </Pressable>
+                  <Pressable style={[styles.applyButton, applying && styles.ratioPillDisabled]} disabled={applying} onPress={() => applyWallpaper(previewRatio)}>
+                    <Text style={styles.applyButtonText}>Duvar Kağıdı Yap</Text>
+                  </Pressable>
+                </View>
+              </View>
+            )}
             {applying ? <View style={styles.applyingRow}><ActivityIndicator size="small" color={COLORS.brand} /><Text style={styles.statusText}>Görsel hazırlanıyor...</Text></View> : null}
             {!applying && applyStatus ? <Text style={styles.statusText}>{applyStatus}</Text> : null}
           </View>
@@ -377,6 +416,14 @@ const styles = StyleSheet.create({
   ratioPill: { paddingHorizontal: 13, paddingVertical: 9, borderRadius: 12, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border },
   ratioPillDisabled: { opacity: 0.5 },
   ratioText: { color: COLORS.text, fontSize: 12, fontWeight: '700' },
+  previewFrame: { width: '100%', borderRadius: 14, overflow: 'hidden', backgroundColor: COLORS.surfaceStrong, borderWidth: 1, borderColor: COLORS.border },
+  previewImage: { width: '100%', height: '100%' },
+  previewHint: { color: COLORS.muted, fontSize: 11, marginTop: 8, lineHeight: 17 },
+  previewActions: { flexDirection: 'row', gap: 8, marginTop: 10 },
+  secondaryButton: { flex: 1, minHeight: 44, borderRadius: 12, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, alignItems: 'center', justifyContent: 'center' },
+  secondaryButtonText: { color: COLORS.text, fontSize: 13, fontWeight: '700' },
+  applyButton: { flex: 1, minHeight: 44, borderRadius: 12, backgroundColor: COLORS.brand, alignItems: 'center', justifyContent: 'center' },
+  applyButtonText: { color: COLORS.background, fontSize: 13, fontWeight: '800' },
   applyingRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12 },
   statusText: { color: COLORS.muted, fontSize: 12, marginTop: 12, lineHeight: 18 },
 });

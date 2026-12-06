@@ -4,39 +4,37 @@
 
 - **TerraView** is a Turkish-language Expo wallpaper app focused on discovering and viewing earth, nature, city, and landscape imagery.
 - Main areas: **Keşfet**, **Kategoriler**, **Favoriler**, and **Yönetim**.
-- Existing product flows include search, city-based filtering, wallpaper detail viewing, database-backed wallpapers, and locally stored favorites.
+- Existing flows: search, city/category filtering, wallpaper detail viewing, database-backed wallpapers, locally stored favorites, and setting wallpapers on Android with size-based cropping (Telefon 9:16, Kare 1:1, Geniş 16:9, Orijinal).
 - Primary audience is Turkish-speaking mobile users.
 
 ## Brand personality & voice
 
-- UI and user-facing content should remain in Turkish.
-- Product identity is associated with natural, geographic, and landscape imagery.
-- Tone should feel polished, practical, and visually premium rather than generic.
+- All UI and user-facing copy stays in Turkish.
+- Identity is tied to natural, geographic, and landscape imagery; tone is polished, practical, visually premium.
 
 ## Visual design & UX direction
 
-- Use a mobile-first tab/navigation structure for the four primary areas.
-- Keep discovery efficient with prominent search, category/city filters, and image-focused browsing.
-- Wallpaper details use a focused viewer/modal-style experience with clear actions such as favorite and close/back.
-- Favor visual hierarchy that gives imagery priority while keeping controls discoverable and touch-friendly.
-- Preserve responsive behavior across common Expo mobile screen sizes and maintain accessible contrast and readable Turkish labels.
-- Prefer existing project conventions and lightweight reusable components over introducing a new UI system.
+- Mobile-first tab navigation for the four primary areas.
+- Image-first hierarchy with prominent search, filters, and touch-friendly controls.
+- Detail/confirm interactions use focused viewer/modal-style screens (e.g., the new crop-preview modal with "Vazgeç" / "Duvar Kağıdı Yap" actions).
+- Multi-step actions (like setting a wallpaper) should show a preview + explicit confirmation step before applying.
+- Keep responsive behavior across common Expo mobile sizes; accessible contrast and readable Turkish labels.
+- Prefer existing lightweight reusable components over a new UI system.
 
 ## Decisions, constraints & rationale
 
-- Platform is **Expo/React Native**; the earlier web-template ambiguity is resolved.
-- The dependency installation issue was fixed by aligning `react-dom` with the project’s React version at **19.2.3** and regenerating the lockfile.
-- `npm ci`, type checking, and Expo validation checks passed after the dependency correction.
-- Android build verification was not available in the current environment; a real Android build/restart remains the final external verification step.
-- Current implementation uses JSX, hooks, Tailwind-compatible styling conventions, Lucide icons, and the `@/` alias mapped to `src/`; maintain these project conventions.
-- Avoid adding UI/icon dependencies unless needed for a concrete feature.
-- The main screen is currently very large; future changes should avoid increasing its coupling and should extract reusable sections when practical.
-- The admin area currently lacks authentication, so wallpaper mutation actions may be publicly accessible; treat this as a security issue before production release.
-- Wallpapers are database-backed while favorites are device-local, so changes should preserve that separation.
+- Platform is **Expo/React Native**; JSX, hooks, Tailwind-compatible styling, Lucide icons, `@/` alias to `src/` — maintain these conventions.
+- Dependency fix: `react-dom` aligned to React **19.2.3**, lockfile regenerated; `npm ci`, type checks, and web build pass.
+- Android wallpaper setting uses the Android wallpaper window; a new permission was added, so first-time setup/rebuild on device is required.
+- Blank-preview bug in the size-selection crop flow was fixed by rendering a cropped preview per selected aspect ratio plus a confirmation step before applying.
+- Android build verification still unavailable in current environment; real device build remains final external check.
+- Admin area (Yönetim) has no authentication — wallpaper mutations publicly accessible; must be addressed before production.
+- Main screen is very large; avoid increasing coupling, extract reusable sections when practical.
+- Wallpapers are database-backed; favorites are device-local — preserve that separation.
 
 ## Open questions & assumptions
 
-- Confirm whether the Android build succeeds in the target CI/device environment after the lockfile fix.
-- Determine the intended authentication and authorization model for the Yönetim area.
-- Decide whether and when to split the large main-screen implementation into focused components.
-- No specific follow-up feature or bug beyond the dependency/build issue has been selected yet.
+- Confirm the Android device build and wallpaper-apply flow work end-to-end after the permission addition.
+- Determine the intended auth model for Yönetim.
+- Decide when to split the large main screen into focused components.
+- No further feature/bug selected beyond recent fixes.
